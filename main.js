@@ -18,28 +18,35 @@ function fid(o){if(o.ov&&o.t<57){const b=SET[o.set].A[o.ov.act];return b.frames[
  const a=SET[o.set].A[o.act];return a.frames[Math.min(o.t,a.frames.length-1)]}
 function box(o,key){const s=SET[o.set].S[fid(o)];if(!s||!s[key])return null;const[x1,y1,x2,y2]=s[key];const z=zb?(o.z||0):0;return o.f>0?[o.x+x1,o.y+y1+z,o.x+x2,o.y+y2+z]:[o.x-x2,o.y+y1+z,o.x-x1,o.y+y2+z]}
 const ov=(a,b)=>a&&b&&a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
-const isAtk=a=>(a>=51&&a<=54)||(a>=61&&a<=64);
+const isAtk=a=>(a>=51&&a<=54)||(a>=61&&a<=64)||a==47;
+let TK=0;const dh=[],lastT={1:-99,'-1':-99};
 function tickP(){
- if(p.ov)p.ov.t++;
+ TK++;if(p.ov)p.ov.t++;
+ if(P.arrowright){dh.push({d:1,t:TK});lastT[1]=TK}if(P.arrowleft){dh.push({d:-1,t:TK});lastT['-1']=TK}if(dh.length>4)dh.shift();
  const a=D.gun.acts[p.act];
  if(p.act==131){const ax=(K.arrowright?1:0)-(K.arrowleft?1:0);p.x+=ax*AIRX;/* 공중 이동: 영상에서 약 2px/틱(잠정) */
   /* 점프 중: Z=액션136, X=액션137 (영상으로 확인). 높이는 131의 dy 가 계속 담당 */
   if((P.z||P.x)&&!p.ov&&p.t>=3&&p.t<50)p.ov={act:P.z?136:137,t:0,hit:{}}}
+ else if(p.act==71){/* 대쉬: 입력 무시, dx 는 매 틱 이동량(영상으로 확인: 합 62px) */}
  else if(!isAtk(p.act)){
   const mx=(K.arrowright?1:0)-(K.arrowleft?1:0),my=(K.arrowdown?1:0)-(K.arrowup?1:0);
   if(mx)p.f=mx;p.x+=mx*WX;p.y=clamp(p.y+my*WY,139,195);
   const w=(mx||my)?2:1;if(p.act!=w)setAct(p,w);
-  if(P.c)setAct(p,131);else if(P.z)setAct(p,51);else if(P.x)setAct(p,61);
+  const n3=dh.length>=3?dh.slice(-3):null;
+  if((P.arrowright||P.arrowleft)&&n3&&n3.every(v=>v.d==n3[2].d)&&n3[2].t-n3[1].t<=25&&n3[1].t-n3[0].t<=60&&n3[2].t==TK){p.f=n3[2].d;setAct(p,71);dh.length=0}
+  else if(P.c)setAct(p,131);else if(P.z)setAct(p,51);else if(P.x)setAct(p,TK-lastT[p.f]<=6?47:61);
  }else{
   if(P.z)p.buf='z';if(P.x)p.buf='x';
   if(p.t>=a.chain_tick&&p.buf){const z=p.buf=='z',cz=p.act<60,nx=(z==cz&&p.act%10<4)?p.act+1:(z?51:61);setAct(p,nx)}
  }
  const a2=D.gun.acts[p.act];
- if(++p.t>=a2.nticks){if(isAtk(p.act)||p.act==131){setAct(p,1)}else p.t=0}
+ if(p.act==71&&a2.dx[p.t])p.x+=a2.dx[p.t]*p.f;/* 대쉬 이동(액션 dx) */
+ if(++p.t>=a2.nticks){if(isAtk(p.act)||p.act==131||p.act==71){setAct(p,1)}else p.t=0}
  p.z=zOf(p);
+ {const a3=D.gun.acts[p.act];p.x+=(a3.dx[p.t]||0)*p.f}/* 동작 데이터의 틱별 이동량(dx): 영상으로 확인(킥 4타 +33px) */
  if(p.ov&&(p.t>=57||p.ov.t>=D.gun.acts[p.ov.act].nticks))p.ov=null;
  // 판정(현재 틱)
- const HA=p.ov?D.gun.acts[p.ov.act]:(isAtk(p.act)?D.gun.acts[p.act]:null),ht=p.ov?p.ov.t:p.t,hs=p.ov?p.ov.hit:p.hit,hn=p.ov?('air'+p.ov.act):('act'+p.act);
+ const HA=p.ov?D.gun.acts[p.ov.act]:((isAtk(p.act)||p.act==71)?D.gun.acts[p.act]:null),ht=p.ov?p.ov.t:p.t,hs=p.ov?p.ov.hit:p.hit,hn=p.ov?('air'+p.ov.act):('act'+p.act);
  if(HA&&e.ko==0)HA.hits.forEach((h,k)=>{
   if(h.damage>0&&!hs[k]&&h.win[0]<=ht&&ht<=h.win[1]&&Math.abs(p.y-e.y)<=h.depth&&ov(box(p,'atk'),box(e,'hurt'))){
    hs[k]=1;e.hp-=h.damage;e.flash=8;log.unshift(hn+' t'+ht+' 피해 '+h.damage+' → 적 HP '+Math.max(0,e.hp));log.length=Math.min(log.length,5);
