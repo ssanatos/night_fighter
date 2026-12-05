@@ -8,6 +8,7 @@ addEventListener('keyup',e=>K[e.key.toLowerCase()]=0);
 const im=s=>{const i=new Image();i.src=s;return i},pad=i=>String(i).padStart(3,'0');
 const IM={gun:D.gun.sp.map((_,i)=>im('assets/gun/'+pad(i)+'.webp')),mark:D.mark.sp.map((_,i)=>im('assets/mark/'+pad(i)+'.webp')),bg:im('assets/stage1_seg0.webp')};
 const SET={mark:{A:D.mark.acts,S:D.mark.sp,I:IM.mark},gun:{A:D.gun.acts,S:D.gun.sp,I:IM.gun},};
+const SK={'ena-1':.9,'ena-2':.85,'enb-1':.85,'enb-2':.85,'enc-1':.6,'enc-2':.6,'end-1':.8};/* 데이터 사거리 대비 실제 멈추는 거리 비율(영상 측정, 표본 적음) */
 const EN=D.en,NAMES=['ena-1','ena-2','enb-1','enb-2','enc-1','enc-2','end-1'],SPD=[0.5,0.75,0.88,1,1.25,1.5,1.75,2,2.5,3,4];
 for(const n of NAMES){IM[n]=EN[n].sp.map((_,i)=>im('assets/en/'+n+'/'+pad(i)+'.webp'));SET[n]={A:EN[n].acts,S:EN[n].sp,I:IM[n]}}
 let p,E=[],tgt=null,cam,log=[],stopT=0,FX=[],auto=0,EID=0;
@@ -89,15 +90,15 @@ function tickE(){stageStep();E.forEach(tickOne);E=E.filter(e=>!e.rm);if(auto&&TK
 function tickOne(e){
  if(e.flash>0)e.flash--;
  if(e.ko>0&&--e.ko==0){e.rm=1;return}
- const kd=e.act>=21&&e.act<=32,react=e.act==12||kd,A=e.ai,R=e.P,rng=A.row[0],aact=A.row[1];
+ const kd=e.act>=21&&e.act<=32,react=e.act==12||kd,A=e.ai,R=e.P,rng=A.close?A.row[0]*.5:A.row[0]*SK[e.name],aact=A.row[1];/* AI 4(ena-2, enb-1): 사거리 안에서 길게 대기한 뒤 한 번 더 가까이(사거리의 절반) 다가와 짧게 대기하고 공격 — 영상 3~4건 기반 가설 */
  if(!react&&e.ko==0&&p.hp>0){const dx=p.x-e.x,dy=p.y-e.y,adx=Math.abs(dx),ady=Math.abs(dy),sp=SPD[R.spd];e.f=dx<0?-1:1;
   if(A.st=='atk'){/* 공격 중 */}
   else if(A.st=='walk'){if(adx>rng)e.x+=Math.sign(dx)*sp;if(ady>3)e.y=clamp(e.y+Math.sign(dy)*sp,139,195);
-   if(adx<=rng&&ady<=4){A.st='wait';A.wait=Math.floor(R.idle*(.3+.7*Math.random()));setAct(e,1)}else if(e.act!=2)setAct(e,2)}
-  else if(A.st=='wait'){if(adx>rng+14||ady>8){A.st='walk';setAct(e,2)}else if(--A.wait<=0){A.st='atk';setAct(e,aact)}}
+   if(adx<=rng&&ady<=4){A.st='wait';A.wait=A.quick?24:(A.close?45+Math.floor(Math.random()*15):50+Math.floor(Math.random()*80));A.quick=0;setAct(e,1)}else if(e.act!=2)setAct(e,2)}
+  else if(A.st=='wait'){if(adx>rng+14||ady>8){A.st='walk';setAct(e,2)}else if(--A.wait<=0){if(R.ai==4&&!A.close){A.close=1;A.st='walk';setAct(e,2)}else{A.st='atk';A.close=0;setAct(e,aact)}}}
  }
  const a=SET[e.set].A[e.act];
- if(++e.t>=a.nticks){if(react){if(e.ko>0)e.t=a.nticks-1;else{A.st='walk';A.row=pickRow(R);setAct(e,2)}}else if(A.st=='atk'){A.st='walk';A.row=pickRow(R);setAct(e,2)}else e.t=0}
+ if(++e.t>=a.nticks){if(react){if(e.ko>0)e.t=a.nticks-1;else{A.st='walk';A.row=pickRow(R);setAct(e,2)}}else if(A.st=='atk'){A.st='walk';A.close=0;A.quick=(p.act==11||p.act==12||(p.act>=21&&p.act<=23))?1:0;A.row=pickRow(R);setAct(e,2)}else e.t=0}
  e.x+=(SET[e.set].A[e.act].dx[e.t]||0)*e.f;e.z=zOf(e);
  if(A.st=='atk'&&e.act==aact&&e.ko==0&&p.hp>0&&!(p.act>=21&&p.act<=23))SET[e.set].A[e.act].hits.forEach((h,k)=>{
   if(h.damage>0&&!e.hit[k]&&h.win[0]<=e.t&&e.t<=h.win[1]&&Math.abs(e.y-p.y)<=h.depth&&p.z>-8&&ov(box(e,'atk'),box(p,'hurt'))){
