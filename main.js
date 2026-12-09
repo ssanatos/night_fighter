@@ -41,11 +41,12 @@ function box(o,key){const s=SET[o.set].S[fid(o)];if(!s||!s[key])return null;cons
 const ov=(a,b)=>a&&b&&a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 /* ===== 레벨별 기술 엔진: keys/gun*.json 의 입력 순서·허용 간격(gaps)으로 매칭. 새 기술은 데이터 기반이며 영상으로는 미확인 ===== */
 const KF=.78;/* gaps(틱)를 영상 관측(대쉬 14틱 vs 표 18)에 맞춰 0.78배 */
-const IMPLEMENTED=new Set([51,52,53,54,61,62,63,64,3,71,72,81]),EXCL=new Set([47,167,44,48,68,101]);/* 47·167·44·48·68: 리마스터 추가로 보이는 입력, 101=잡기는 다음 단계 */
+const IMPLEMENTED=new Set([51,52,53,54,61,62,63,64,3,71,72,81]),EXCL=new Set([47,44,48,68,101]);/* 47·167·44·48·68: 리마스터 추가로 보이는 입력, 101=잡기는 다음 단계 */
 const EXTRA=(()=>{const seen={},out=[];for(const lv of [4,3,2,1]){for(const k of D.keys[lv]){if(IMPLEMENTED.has(k.move_id)||EXCL.has(k.move_id)||seen[k.move_id])continue;seen[k.move_id]=1;out.push({id:k.move_id,inputs:k.inputs,gaps:k.gaps,req:k.req_level,keep:k.keep_history,name:D.mname[k.move_id]||('기술 '+k.move_id)})}}
  out.sort((a,b)=>b.inputs.length-a.inputs.length||b.req-a.req);return out})();
 const TECH=new Set(EXTRA.map(m=>m.id));
-const SPEC=a=>a==72||a==81||a==163||TECH.has(a);/* 대쉬Z=72, 대쉬X=81, 러쉬Z/X=163 (영상으로 확인) */
+const CATCH=new Set([103,104,111,112,113,114,115,181]);
+const SPEC=a=>a==72||a==81||a==163||TECH.has(a)||CATCH.has(a);/* 대쉬Z=72, 대쉬X=81, 러쉬Z/X=163 (영상으로 확인) */
 const GAP={z:[30,30,45],x:[30,27,50]};let ch={type:'',n:0,t:-99};/* 연타: 앞 입력에서 gaps(틱) 이내면 다음 단계 (keys/gun.json) */
 function startCh(k){let n=1;if(ch.type==k&&ch.n<4&&TK-ch.t<=GAP[k][ch.n-1])n=ch.n+1;setAct(p,(k=='z'?50:60)+n);ch={type:k,n,t:TK}}
 const isAtk=a=>(a>=51&&a<=54)||(a>=61&&a<=64)||SPEC(a);
@@ -55,13 +56,30 @@ function hurtE(e,h,hn,ht){tgt=e;e.flash=8;e.f=p.x<e.x?-1:1;
  if(kd||e.P.guts==0){setAct(e,kd?(h.knock>=70?22:21):12);e.ai.st='walk';e.ai.row=pickRow(e.P)}/* 근성(guts)이 있는 적은 약타에 반응 없음(추정) */
  snd(h.hit_snd);FX.push({set:'mark',x:p.x+p.f*h.spark_dx,y:e.y,z:-h.spark_h,f:p.f,act:h.spark_act,t:0});
  log.unshift(hn+' t'+ht+' 피해 '+h.damage+' → '+e.name+' HP '+Math.max(0,e.hp)+(e.P.guts?'(근성 '+Math.max(0,e.gt)+')':''));log.length=Math.min(log.length,5);if(dead)e.ko=140}
-let hist=[],pj=0;
+let hist=[],pj=0,lastExec=null;
 function ev(tok){hist.push({tok,t:TK,f:p.f});if(hist.length>12)hist.shift()}
+function tokOK(e,f0,want){let t=e.tok;if(t=='R'||t=='L'){const d=t=='R'?1:-1;return want==(d==e.f?'FWD':'BACK')||want==(d==f0?'FWD':'BACK')}if(t=='U')return want=='UP';if(t=='D')return want=='DOWN';return t==want}
 function normTok(e,f0){let t=e.tok;if(t=='R'||t=='L')t=((t=='R'?1:-1)==f0)?'FWD':'BACK';else if(t=='U')t='UP';else if(t=='D')t='DOWN';return t}
 function findMove(){for(const m of EXTRA){if(m.req>p.lv)continue;const n=m.inputs.length;if(hist.length<n)continue;const seg=hist.slice(-n),f0=seg[0].f;let ok=true;
-  for(let i=0;i<n&&ok;i++){if(normTok(seg[i],f0)!=m.inputs[i])ok=false;else if(i>0&&seg[i].t-seg[i-1].t>Math.round(m.gaps[i-1]*KF))ok=false}
+  for(let i=0;i<n&&ok;i++){if(!tokOK(seg[i],f0,m.inputs[i]))ok=false;else if(i>0&&seg[i].t-seg[i-1].t>Math.round(m.gaps[i-1]*KF))ok=false}
   if(ok)return{m,f0}}return null}
-function execMove(r){const m=r.m;p.f=r.f0;setAct(p,m.id);if(!m.keep)hist=[];log.unshift('◎ '+m.name+' (LV'+m.req+')');log.length=Math.min(log.length,5)}
+D.gun.acts[1000]={index:1000,nticks:1,frames:[190],dx:[0],dy:[0],hits:[],chain_tick:0,airborne:0};/* 잡은 상태 자세(그림 190: 잡기 기술들의 시작·끝 자세) */
+/* ===== 잡기(Z+X)와 잡은 상태의 기술: keys/catch*.json. 잡힌 적의 자세·위치·반응은 데이터에 없어 추정 ===== */
+function findCatch(){const L=D.ckeys[p.lv].slice().sort((a,b)=>b.inputs.length-a.inputs.length);
+ for(const m of L){if(m.req_level>p.lv||(m.move_id==115&&p.lv<3))continue;const n=m.inputs.length;if(hist.length<n)continue;const seg=hist.slice(-n),f0=seg[0].f;let ok=true;
+  for(let i=0;i<n&&ok;i++){if(!tokOK(seg[i],f0,m.inputs[i]))ok=false;else if(i>0&&seg[i].t-seg[i-1].t>Math.round(m.gaps[i-1]*KF))ok=false}
+  if(ok)return{catch:1,m:{id:m.move_id,keep:m.keep_history,name:D.mname[m.move_id]||('잡기 기술 '+m.move_id),req:m.req_level},f0}}return null}
+function execCatch(r){const m=r.m;p.f=r.f0;setAct(p,m.id);if(!m.keep)hist=[];log.unshift('◎ '+m.name+' (잡기, LV'+m.req+')');log.length=Math.min(log.length,5)}
+function execQ(r){r.catch?execCatch(r):execMove(r)}
+function releaseCatch(){const c=p.cp;if(c){c.held=false;c.ai.st='walk';c.ai.close=0;if(c.ko==0&&!(c.act>=21&&c.act<=32))setAct(c,2);p.cp=null}}
+function tryGrab(){if(p.lv<1||p.z<-8)return false;let best=null,bd=99;
+ for(const e of E){if(e.ko>0||e.held||(e.act>=21&&e.act<=32))continue;const dx=(e.x-p.x)*p.f,dy=Math.abs(e.y-p.y);if(dx>=-6&&dx<=40&&dy<=10&&Math.abs(e.z||0)<8&&dx<bd){best=e;bd=dx}}
+ if(!best)return false;best.held=true;best.ai.st='walk';setAct(best,12);best.t=10;p.cp=best;setAct(p,101);p.hold=90;hist=[];log.unshift('◎ 잡기');log.length=Math.min(log.length,5);return true}
+function heldHit(e,h,hn,ht){tgt=e;e.flash=8;if(e.hp>0)e.hp-=h.damage;else e.gt-=h.damage;const dead=e.hp<=0&&e.gt<=0,kd=([11,16,19].includes(h.hit_type)||dead);/* hit_type 20(넥드롭 1타)은 들어 올림: 놓지 않음 */
+ snd(h.hit_snd);if(h.spark_h||h.spark_dx||h.spark_act)FX.push({set:'mark',x:p.x+p.f*h.spark_dx,y:e.y,z:-h.spark_h+(e.z||0),f:p.f,act:h.spark_act,t:0});
+ log.unshift(hn+' t'+ht+' 피해 '+h.damage+' → '+e.name+' HP '+Math.max(0,e.hp));log.length=Math.min(log.length,5);
+ if(kd){e.held=false;if(p.cp===e)p.cp=null;e.ai.st='walk';if(h.hit_type==19){e.x=p.x+p.f*10;e.f=p.f}else e.f=-p.f;setAct(e,h.knock>=70?22:21);if(dead)e.ko=140}}
+function execMove(r){const m=r.m;p.f=r.f0;setAct(p,m.id);lastExec={t:TK,hb:hist.slice()};if(!m.keep)hist=[];log.unshift('◎ '+m.name+' (LV'+m.req+')');log.length=Math.min(log.length,5)}
 function tickP(){
  if(p.hp<=0){if(++p.dead>150)reset();return}
  TK++;if(p.ov)p.ov.t++;
@@ -70,17 +88,24 @@ function tickP(){
  {/* 입력 이벤트 기록 → 기술 매칭 */
   if(P.arrowright)ev('R');if(P.arrowleft)ev('L');if(P.arrowup)ev('U');if(P.arrowdown)ev('D');
   const busy=p.act==131||p.act==11||p.act==12||(p.act>=21&&p.act<=23);
+  const catching=p.cp&&(p.act==1000||p.act==101||CATCH.has(p.act));
   for(const k of [P.z&&'P',P.x&&'K',P.c&&'J']){if(!k)continue;
    const last=hist[hist.length-1];
-   if(last&&/^[PKJ]$/.test(last.tok)&&last.tok!=k&&TK-last.t<=2){const pr={JK:'J+K',KJ:'J+K',JP:'J+P',PJ:'J+P',KP:'P+K',PK:'P+K'}[last.tok+k];hist.pop();ev(pr);pj=0}else ev(k);
-   const r=busy?null:findMove();
-   if(r){P.z=P.x=P.c=0;pj=0;if(isAtk(p.act)&&p.t<a.chain_tick&&p.act!=71)p.qm=r;else{execMove(r);continue}}}
+   if(last&&/^[PKJ]$/.test(last.tok)&&last.tok!=k&&TK-last.t<=2){const pr={JK:'J+K',KJ:'J+K',JP:'J+P',PJ:'J+P',KP:'P+K',PK:'P+K'}[last.tok+k];hist.pop();ev(pr);pj=0}
+   else if(k=='J'&&lastExec&&TK-lastExec.t<=2&&lastExec.hb.length&&/^[PK]$/.test(lastExec.hb[lastExec.hb.length-1].tok)){hist=lastExec.hb.slice();const lt=hist.pop();ev({KJ:'J+K',PJ:'J+P'}[lt.tok+'J']);hist[hist.length-1].t=lt.t;pj=0;lastExec=null}
+   else ev(k);
+   const lt=hist[hist.length-1];if(lt&&lt.tok=='P+K'&&lt.t==TK&&!catching&&!busy&&!p.cp&&tryGrab()){P.z=P.x=P.c=0;continue}
+   const r=catching?findCatch():(busy?null:findMove());
+   if(r){P.z=P.x=P.c=0;pj=0;if(isAtk(p.act)&&p.t<a.chain_tick&&p.act!=71)p.qm=r;else{execQ(r);continue}}}
   if(P.c&&!busy&&p.act<=2){pj=TK;P.c=0}/* 점프는 2틱 지연: 점프 키와 공격 키를 동시에 누르는 기술(J+K 등)을 구분 */
   if(pj&&TK-pj>=2){pj=0;if(p.act<=2&&!busy)setAct(p,131)}
  }
  if(p.act==131){const ax=(K.arrowright?1:0)-(K.arrowleft?1:0);p.x+=ax*AIRX;/* 공중 이동: 영상에서 약 2px/틱(잠정) */
   /* 점프 중: Z=액션136, X=액션137 (영상으로 확인). 높이는 131의 dy 가 계속 담당 */
   if((P.z||P.x)&&!p.ov&&p.t>=3&&p.t<50)p.ov={act:P.z?136:137,t:0,hit:{}}}
+
+ else if(p.cp&&(p.act==1000||p.act==101)){/* 잡은 상태: 적을 앞에 붙잡고 입력 대기(약 90틱 뒤 놓음, 추정) */
+  if(p.act==1000&&--p.hold<=0){releaseCatch();setAct(p,1)}}
  else if(p.act==71){/* 대쉬(액션 71, 이동합 62px): 같은 방향 세 번째 입력이 25틱 안에 오면 러쉬 */
   if(P.z&&p.lv>=2)setAct(p,72);else if(P.x&&p.lv>=2)setAct(p,81);
    else if((P.arrowright||P.arrowleft)&&(P.arrowright?1:-1)==lastDash.d&&TK-lastDash.t<=25){p.f=lastDash.d;setAct(p,3)}}
@@ -96,18 +121,20 @@ function tickP(){
   else if(P.z)startCh('z');else if(P.x)startCh('x');/* 패스트 킥(→+X)은 원작에 없어 제외 */
  }else{
   if(p.act==165&&!K.z&&p.t>=4){setAct(p,55);p.t=21}/* 피스톤 스트레이트(165)는 모으는 동작: Z 를 떼면 55의 타격 부분으로(추정) */
-  else if(p.qm&&p.t>=a.chain_tick){execMove(p.qm)}else{
+  else if(p.qm&&p.t>=a.chain_tick){execQ(p.qm)}else{
    if(P.z){p.buf='z';ch.t=TK}if(P.x){p.buf='x';ch.t=TK}
    if(!SPEC(p.act)&&p.t>=a.chain_tick&&p.buf){const z=p.buf=='z',cz=p.act<60,nx=(z==cz&&p.act%10<4)?p.act+1:(z?51:61);setAct(p,nx);ch={type:nx<60?'z':'x',n:nx%10,t:TK}}}
  }
  const a2=D.gun.acts[p.act];
- if(++p.t>=a2.nticks){if(p.act==3&&((p.f>0&&K.arrowright)||(p.f<0&&K.arrowleft))){setAct(p,3)}else if(isAtk(p.act)||p.act==131||p.act==71||p.act==3||p.act==11||p.act==12||(p.act>=21&&p.act<=23)){setAct(p,1)}else p.t=0}
+ if(++p.t>=a2.nticks){if(p.act==101&&p.cp){setAct(p,1000);p.hold=90}else if(CATCH.has(p.act)){if(p.cp&&p.cp.held&&p.act==112){setAct(p,1000);p.hold=90}else{releaseCatch();setAct(p,1)}}else if(p.act==3&&((p.f>0&&K.arrowright)||(p.f<0&&K.arrowleft))){setAct(p,3)}else if(isAtk(p.act)||p.act==131||p.act==71||p.act==3||p.act==11||p.act==12||(p.act>=21&&p.act<=23)){setAct(p,1)}else p.t=0}
  p.z=zOf(p);
  {const a3=D.gun.acts[p.act];p.x+=(a3.dx[p.t]||0)*p.f}/* 동작 데이터의 틱별 이동량(dx): 영상으로 확인(킥 4타 +33px) */
+ if(p.cp){const c=p.cp;if(c.rm||c.ko>0||!c.held)p.cp=null;else{c.x=p.x+p.f*26;c.y=p.y;c.z=p.z;c.f=-p.f}}
  if(p.ov&&(p.t>=57||p.ov.t>=D.gun.acts[p.ov.act].nticks))p.ov=null;
  // 판정(현재 틱)
  const HA=p.ov?D.gun.acts[p.ov.act]:((isAtk(p.act)||p.act==71)?D.gun.acts[p.act]:null),ht=p.ov?p.ov.t:p.t,hs=p.ov?p.ov.hit:p.hit,hn=p.ov?('air'+p.ov.act):('act'+p.act);
- if(HA)E.forEach(e=>{if(e.ko>0||(e.act>=21&&e.act<=32))return;HA.hits.forEach((h,k)=>{const hk=k+':'+e.id;
+ if(HA)E.forEach(e=>{if(e.held){HA.hits.forEach((h,k)=>{const hk=k+':'+e.id;if(h.damage>0&&!hs[hk]&&h.win[0]<=ht&&ht<=h.win[1]){hs[hk]=1;heldHit(e,h,hn,ht)}});return}
+   if(e.ko>0||(e.act>=21&&e.act<=32))return;HA.hits.forEach((h,k)=>{const hk=k+':'+e.id;
    if(h.damage>0&&!hs[hk]&&h.win[0]<=ht&&ht<=h.win[1]&&Math.abs(p.y-e.y)<=h.depth&&ov(box(p,'atk'),box(e,'hurt'))){hs[hk]=1;hurtE(e,h,hn,ht)}})});
  // 카메라(주인공 화면 x 가 190/130 을 넘으면 틱당 1px)
  const sx=p.x-cam;if(sx>190)cam++;else if(sx<130)cam--;cam=clamp(cam,0,camMax);
@@ -116,6 +143,7 @@ function tickE(){stageStep();E.forEach(tickOne);E=E.filter(e=>!e.rm);if(auto&&TK
  FX.forEach(f=>f.t++);FX=FX.filter(f=>f.t<D.mark.acts[f.act].nticks)}
 function tickOne(e){
  if(e.flash>0)e.flash--;
+ if(e.held){e.act=12;e.t=10;return}
  if(e.ko>0&&--e.ko==0){e.rm=1;return}
  const kd=e.act>=21&&e.act<=32,react=e.act==12||kd,A=e.ai,R=e.P,rng=A.close?A.row[0]*.5:A.row[0]*SK[e.name],aact=A.row[1];/* AI 4(ena-2, enb-1): 사거리 안에서 길게 대기한 뒤 한 번 더 가까이(사거리의 절반) 다가와 짧게 대기하고 공격 — 영상 3~4건 기반 가설 */
  if(!react&&e.ko==0&&p.hp>0){const dx=p.x-e.x,dy=p.y-e.y,adx=Math.abs(dx),ady=Math.abs(dy),sp=SPD[R.spd];e.f=dx<0?-1:1;
@@ -129,7 +157,7 @@ function tickOne(e){
  e.x+=(SET[e.set].A[e.act].dx[e.t]||0)*e.f;e.z=zOf(e);
  if(A.st=='atk'&&e.act==aact&&e.ko==0&&p.hp>0&&!(p.act>=21&&p.act<=23))SET[e.set].A[e.act].hits.forEach((h,k)=>{
   if(h.damage>0&&!e.hit[k]&&h.win[0]<=e.t&&e.t<=h.win[1]&&Math.abs(e.y-p.y)<=h.depth&&p.z>-8&&ov(box(e,'atk'),box(p,'hurt'))){
-   e.hit[k]=1;p.hp-=h.damage;p.f=e.x>p.x?1:-1;p.ov=null;setAct(p,h.hit_type>=11?(h.hit_type==12?22:21):(h.hit_type>=2?12:11));
+   e.hit[k]=1;p.hp-=h.damage;p.f=e.x>p.x?1:-1;p.ov=null;releaseCatch();setAct(p,h.hit_type>=11?(h.hit_type==12?22:21):(h.hit_type>=2?12:11));
    log.unshift(e.name+' act'+e.act+' t'+e.t+' 피해 '+h.damage+' → 내 HP '+Math.max(0,p.hp));log.length=Math.min(log.length,5);
    FX.push({set:'mark',x:e.x+e.f*h.spark_dx,y:p.y,z:-h.spark_h,f:e.f,act:h.spark_act,t:0});snd(h.hit_snd)}});
 }
